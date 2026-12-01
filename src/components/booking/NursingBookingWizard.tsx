@@ -204,6 +204,8 @@ export function NursingBookingWizard({ initialService }: { initialService?: stri
       stitches ? `সেলাই: ${stitches}` : "",
     ].filter(Boolean);
     let trackingId = newTrackingId();
+    let unpaidSessionAccessKey: string | undefined;
+    let unpaidDoseSessions: LocalOrder["doseSessions"] = [];
     try {
       const res = await book({
         data: {
@@ -220,9 +222,19 @@ export function NursingBookingWizard({ initialService }: { initialService?: stri
           notes: [notes, ...extras].filter(Boolean).join("\n").slice(0, 600),
           time_slot: `${firstDate} ${slotLabel(firstSlot)}`,
           payment_method: payment === "bkash" ? "bKash" : "Cash",
+          ...(hasInjection
+            ? {
+                dose_sessions: doses.map((dose) => ({
+                  scheduled_date: dose.date,
+                  time_slot: slotLabel(dose.slot),
+                })),
+              }
+            : {}),
         },
       });
       trackingId = res.trackingId;
+      if (res.sessionAccessKey) unpaidSessionAccessKey = res.sessionAccessKey;
+      unpaidDoseSessions = res.doseSessions;
       if (trxId) await recordPay({ data: { trackingId, trxId } });
     } catch {
       toast.error("সার্ভারে সেভ করা যায়নি — লোকালি সেভ হয়েছে");
@@ -240,6 +252,8 @@ export function NursingBookingWizard({ initialService }: { initialService?: stri
       address,
       notes: [notes, ...extras].filter(Boolean).join("\n"),
       prescription,
+      ...(unpaidSessionAccessKey ? { sessionAccessKey: unpaidSessionAccessKey } : {}),
+      ...(unpaidDoseSessions.length ? { doseSessions: unpaidDoseSessions } : {}),
       payment: payment === "cash" ? "Cash on Service" : payment === "wallet" ? "Shushrusha Wallet" : "bKash PGW",
       amount: total,
       nurse: {

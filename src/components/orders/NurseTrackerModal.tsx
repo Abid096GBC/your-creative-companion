@@ -29,13 +29,15 @@ export function NurseTrackerModal({
   useEffect(() => {
     if (!open || !order) return setQr("");
     let alive = true;
-    void QRCode.toDataURL(`SHUSHRUSHA:${order.id}`, { width: 320, margin: 1 }).then((url) => {
+    const activeSessionToken = order.doseSessions?.[0]?.sessionToken;
+    const qrValue = activeSessionToken ? `SHUSHRUSHA:DOSE:${activeSessionToken}` : `SHUSHRUSHA:${order.id}`;
+    void QRCode.toDataURL(qrValue, { width: 320, margin: 1 }).then((url) => {
       if (alive) setQr(url);
     });
     return () => {
       alive = false;
     };
-  }, [open, order]);
+  }, [open, order?.id, order?.doseSessions?.[0]?.sessionToken]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -85,7 +87,9 @@ export function NurseTrackerModal({
           <div className="rounded-xl border border-border bg-card p-3 text-center">
             <img src={qr} alt={`অর্ডার ${order?.id} এর ভেরিফিকেশন QR কোড`} className="mx-auto size-40" />
             <p className="mt-2 text-xs text-muted-foreground">
-              সেবা শেষে নার্সকে এই QR কোডটি স্ক্যান করতে দিন — এতে সার্ভিস সম্পন্ন হিসেবে নিশ্চিত হবে।
+              {order?.doseSessions?.length
+                ? "আজকের ডোজ শেষে নার্সকে এই QR কোডটি স্ক্যান করতে দিন।"
+                : "সেবা শেষে নার্সকে এই QR কোডটি স্ক্যান করতে দিন — এতে সার্ভিস সম্পন্ন হিসেবে নিশ্চিত হবে।"}
             </p>
           </div>
         )}

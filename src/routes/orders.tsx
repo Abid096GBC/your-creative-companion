@@ -144,6 +144,7 @@ function OrdersPage() {
                 key={o.id}
                 order={o}
                 onTrack={setTracking}
+                onDetails={(order) => void navigate({ to: "/orders/$id", params: { id: order.id } })}
                 onRebook={() => void navigate({ to: "/booking/nursing" })}
                 onDownload={download}
               />

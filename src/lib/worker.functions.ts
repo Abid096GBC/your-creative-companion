@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { BookingRow, NurseRow } from "@/lib/booking-types";
+import { canCompleteDoseSession } from "@/lib/dose-sessions";
 
 const cred = z.object({
   code: z.string().trim().min(2).max(200),
@@ -41,10 +42,32 @@ export const workerFeed = createServerFn({ method: "POST" })
       .limit(120);
     const myRows = (mine ?? []) as unknown as BookingRow[];
     const completed = myRows.filter((b) => b.status === "Completed");
-    const earn = (rows: BookingRow[]) =>
-      rows.reduce((sum, b) => sum + splitPayout(Number(b.total ?? b.amount ?? 0), Number(worker.rating)).nurse, 0);
+    const { data: sessionRows } = myRows.length
+      ? await supabaseAdmin
+          .from("booking_dose_sessions")
+          .select("id, booking_id, dose_number, scheduled_date, time_slot, session_token, status, completed_at, nurse_share")
+          .in("booking_id", myRows.map((booking) => booking.id))
+          .order("dose_number")
+      : { data: [] };
+    const sessions = sessionRows ?? [];
+    const courseBookingIds = new Set(sessions.map((session) => session.booking_id));
+    const completedSessions = sessions.filter((session) => session.status === "completed");
+    const legacyCompleted = completed.filter((booking) => !courseBookingIds.has(booking.id));
+    const legacyEarnings = (rows: BookingRow[]) =>
+      rows.reduce(
+        (sum, booking) => sum + splitPayout(Number(booking.total ?? booking.amount ?? 0), Number(worker.rating)).nurse,
+        0,
+      );
     const today = new Date().toISOString().slice(0, 10);
     const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
+    const sessionEarnings = (rows: typeof completedSessions) =>
+      rows.reduce((sum, session) => sum + Number(session.nurse_share ?? 0), 0);
+    const sessionsForBooking = new Map<string, typeof sessions>();
+    for (const session of sessions) {
+      const current = sessionsForBooking.get(session.booking_id) ?? [];
+      current.push(session);
+      sessionsForBooking.set(session.booking_id, current);
+    }
     return {
       worker: {
         id: worker.id,
@@ -56,13 +79,28 @@ export const workerFeed = createServerFn({ method: "POST" })
         status: worker.status,
       },
       open: (open ?? []) as unknown as BookingRow[],
-      mine: myRows,
+      mine: myRows.map((booking) => ({
+        ...booking,
+        dose_sessions: (sessionsForBooking.get(booking.id) ?? []).map((session) => ({
+          doseNumber: session.dose_number,
+          scheduledDate: session.scheduled_date,
+          timeSlot: session.time_slot,
+          sessionToken: session.session_token,
+          status: session.status,
+          completedAt: session.completed_at,
+          nurseShare: Number(session.nurse_share ?? 0),
+        })),
+      })),
       earnings: {
-        today: earn(completed.filter((b) => b.created_at.slice(0, 10) === today)),
-        week: earn(completed.filter((b) => b.created_at >= weekAgo)),
-        total: earn(completed),
+        today:
+          legacyEarnings(legacyCompleted.filter((booking) => booking.created_at.slice(0, 10) === today)) +
+          sessionEarnings(completedSessions.filter((session) => session.completed_at?.slice(0, 10) === today)),
+        week:
+          legacyEarnings(legacyCompleted.filter((booking) => booking.created_at >= weekAgo)) +
+          sessionEarnings(completedSessions.filter((session) => (session.completed_at ?? "") >= weekAgo)),
+        total: legacyEarnings(legacyCompleted) + sessionEarnings(completedSessions),
         pct: splitPayout(100, Number(worker.rating)).pct,
-        jobs: completed.length,
+        jobs: legacyCompleted.length + completedSessions.length,
       },
       reviews: myRows
         .filter((b) => b.rating)
@@ -91,6 +129,7 @@ export const workerAction = createServerFn({ method: "POST" })
     const { data: booking } = await supabaseAdmin.from("bookings").select("*").eq("id", data.bookingId).single();
     if (!booking) throw new Error("Booking not found");
     if (booking.nurse_id && booking.nurse_id !== worker.id) throw new Error("Assigned to someone else");
+    if (booking.category && booking.category !== "nursing") throw new Error("Only home nursing orders can be managed here");
 
     const amount = Number(booking.total ?? booking.amount ?? 0);
     const split = splitPayout(amount, Number(worker.rating));
@@ -107,24 +146,90 @@ export const workerAction = createServerFn({ method: "POST" })
       patch.status = "Nurse Assigned";
       patch.nurse_share = split.nurse;
       patch.platform_share = split.platform;
+      const { data: sessions } = await supabaseAdmin
+        .from("booking_dose_sessions")
+        .select("id, dose_number")
+        .eq("booking_id", data.bookingId)
+        .order("dose_number");
+      if (sessions?.length) {
+        const totalCents = Math.round(split.nurse * 100);
+        const baseCents = Math.floor(totalCents / sessions.length);
+        const remainderCents = totalCents - baseCents * sessions.length;
+        for (const [index, session] of sessions.entries()) {
+          const cents = baseCents + (index === sessions.length - 1 ? remainderCents : 0);
+          await supabaseAdmin
+            .from("booking_dose_sessions")
+            .update({ nurse_share: cents / 100 })
+            .eq("id", session.id);
+        }
+      }
     } else if (data.action === "transit") patch.status = "In Transit";
     else if (data.action === "active") patch.status = "Service Active";
     else if (data.action === "payment") patch.payment_status = data.payment ?? "Cash Collected by Nurse";
     else if (data.action === "complete") {
-      const scanned = (data.qr ?? "").replace(/^SHUSHRUSHA:/i, "").replace(/^#/, "").trim().toUpperCase();
+      const scanned = (data.qr ?? "").trim();
       if (!scanned) throw new Error("QR_REQUIRED");
-      if (scanned !== String(booking.tracking_id).replace(/^#/, "").trim().toUpperCase())
-        throw new Error("QR_MISMATCH");
-      patch.status = "Completed";
+      const dosePrefix = "SHUSHRUSHA:DOSE:";
+      if (scanned.toUpperCase().startsWith(dosePrefix)) {
+        if (booking.nurse_id !== worker.id) throw new Error("This order is not assigned to you");
+        const token = scanned.slice(dosePrefix.length).trim();
+        const { data: session } = await supabaseAdmin
+          .from("booking_dose_sessions")
+          .select("id, booking_id, dose_number, scheduled_date, status")
+          .eq("session_token", token)
+          .maybeSingle();
+        if (!session || session.booking_id !== booking.id) throw new Error("QR_MISMATCH");
+        if (!canCompleteDoseSession(session, new Date().toISOString().slice(0, 10), booking.nurse_id === worker.id))
+          throw new Error("This dose is locked or not scheduled for today");
+        const { data: completedSession, error: completionError } = await supabaseAdmin
+          .from("booking_dose_sessions")
+          .update({ status: "completed", completed_at: new Date().toISOString(), completed_by: worker.id })
+          .eq("id", session.id)
+          .eq("status", "pending")
+          .select("id")
+          .maybeSingle();
+        if (completionError) throw new Error(completionError.message);
+        if (!completedSession) throw new Error("This dose was already verified");
+
+        const { data: nextSession } = await supabaseAdmin
+          .from("booking_dose_sessions")
+          .select("id")
+          .eq("booking_id", booking.id)
+          .eq("dose_number", session.dose_number + 1)
+          .eq("status", "locked")
+          .maybeSingle();
+        if (nextSession) {
+          await supabaseAdmin.from("booking_dose_sessions").update({ status: "pending" }).eq("id", nextSession.id);
+        }
+
+        const { count } = await supabaseAdmin
+          .from("booking_dose_sessions")
+          .select("id", { count: "exact", head: true })
+          .eq("booking_id", booking.id)
+          .neq("status", "completed");
+        if ((count ?? 0) === 0) patch.status = "Completed";
+      } else {
+        const { count } = await supabaseAdmin
+          .from("booking_dose_sessions")
+          .select("id", { count: "exact", head: true })
+          .eq("booking_id", booking.id);
+        const scannedTrackingId = scanned.replace(/^SHUSHRUSHA:/i, "").replace(/^#/, "").trim().toUpperCase();
+        if (scannedTrackingId !== String(booking.tracking_id).replace(/^#/, "").trim().toUpperCase() || (count ?? 0) > 0)
+          throw new Error("QR_MISMATCH");
+        if (booking.nurse_id !== worker.id) throw new Error("This order is not assigned to you");
+        patch.status = "Completed";
+      }
       await supabaseAdmin
         .from("nurses")
         .update({ completed_visits: (worker.completed_visits ?? 0) + 1 })
         .eq("id", worker.id);
     }
 
-    const { error } = await supabaseAdmin.from("bookings").update(patch).eq("id", data.bookingId);
-    if (error) throw new Error(error.message);
-    return { ok: true };
+    if (Object.keys(patch).length) {
+      const { error } = await supabaseAdmin.from("bookings").update(patch).eq("id", data.bookingId);
+      if (error) throw new Error(error.message);
+    }
+    return { ok: true, ...(data.action === "complete" ? { sessionVerified: true } : {}) };
   });
 
 export const workerNotices = createServerFn({ method: "POST" })

@@ -24,6 +24,13 @@ export type NurseInfo = {
   eta?: string;
 };
 
+export type LocalDoseSession = {
+  doseNumber: number;
+  scheduledDate: string;
+  timeSlot: string;
+  sessionToken: string;
+};
+
 export type LocalOrder = {
   id: string;
   category: OrderCategory;
@@ -42,6 +49,8 @@ export type LocalOrder = {
   paymentStatus?: "Paid" | "Unpaid";
   paymentMethod?: string;
   trxId?: string;
+  sessionAccessKey?: string;
+  doseSessions?: LocalDoseSession[];
   createdAt: string;
 };
 

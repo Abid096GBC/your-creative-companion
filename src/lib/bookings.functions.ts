@@ -20,6 +20,11 @@ const bookingSchema = z.object({
   payment_method: z.enum(["Cash", "bKash"]).optional(),
   promo_code: z.string().trim().max(40).optional(),
   discount: z.number().min(0).max(100000).optional(),
+  dose_sessions: z
+    .array(z.object({ scheduled_date: z.string().trim().max(20), time_slot: z.string().trim().max(60) }))
+    .min(1)
+    .max(10)
+    .optional(),
 });
 
 export type BookingInput = z.input<typeof bookingSchema>;
@@ -32,6 +37,7 @@ export const createBooking = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { makeTrackingId } = await import("@/lib/admin-auth.server");
     const { serviceTier } = await import("@/lib/booking-types");
+    const { initialDoseSessionStatus } = await import("@/lib/dose-sessions");
     const amount = data.amount ?? null;
     const discount = data.discount ?? 0;
     const total = amount === null ? null : Math.max(0, amount - discount);
@@ -58,9 +64,35 @@ export const createBooking = createServerFn({ method: "POST" })
         total,
         tier: serviceTier(data.service),
       })
-      .select("tracking_id")
+      .select("id, tracking_id")
       .single();
     if (error) throw new Error(error.message);
+
+    let sessionAccessKey: string | undefined;
+    let doseSessions: { doseNumber: number; scheduledDate: string; timeSlot: string; sessionToken: string }[] = [];
+    if (data.category === "nursing" && data.dose_sessions?.length) {
+      sessionAccessKey = crypto.randomUUID();
+      const sessionRows = data.dose_sessions.map((session, index) => ({
+        booking_id: row.id,
+        dose_number: index + 1,
+        scheduled_date: session.scheduled_date,
+        time_slot: session.time_slot,
+        session_token: crypto.randomUUID(),
+        session_access_key: sessionAccessKey,
+        status: initialDoseSessionStatus(index),
+      }));
+      const { error: sessionError } = await supabaseAdmin.from("booking_dose_sessions").insert(sessionRows);
+      if (sessionError) {
+        await supabaseAdmin.from("bookings").delete().eq("id", row.id);
+        throw new Error(sessionError.message);
+      }
+      doseSessions = sessionRows.map((session) => ({
+        doseNumber: session.dose_number,
+        scheduledDate: session.scheduled_date,
+        timeSlot: session.time_slot,
+        sessionToken: session.session_token,
+      }));
+    }
 
     await supabaseAdmin
       .from("leads")
@@ -86,7 +118,54 @@ export const createBooking = createServerFn({ method: "POST" })
           .eq("id", promo.id);
       }
     }
-    return { trackingId: row.tracking_id as string };
+    return { trackingId: row.tracking_id as string, sessionAccessKey, doseSessions };
+  });
+
+export const readDoseSessions = createServerFn({ method: "POST" })
+  .inputValidator((data: { trackingId: string; sessionAccessKey: string }) =>
+    z
+      .object({ trackingId: z.string().trim().min(3).max(30), sessionAccessKey: z.string().uuid() })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const trackingId = data.trackingId.replace(/^#/, "").toUpperCase();
+    const { data: booking } = await supabaseAdmin
+      .from("bookings")
+      .select("id, status, nurse_id")
+      .eq("tracking_id", trackingId)
+      .eq("category", "nursing")
+      .maybeSingle();
+    if (!booking) return null;
+
+    const { data: rows, error } = await supabaseAdmin
+      .from("booking_dose_sessions")
+      .select("id, dose_number, scheduled_date, time_slot, session_token, status, completed_at, completed_by, nurse_share")
+      .eq("booking_id", booking.id)
+      .eq("session_access_key", data.sessionAccessKey)
+      .order("dose_number");
+    if (error) throw new Error(error.message);
+    if (!rows?.length) return null;
+
+    const nurseIds = [...new Set(rows.flatMap((session) => (session.completed_by ? [session.completed_by] : [])))];
+    const { data: nurses } = nurseIds.length
+      ? await supabaseAdmin.from("nurses").select("id, name").in("id", nurseIds)
+      : { data: [] };
+    const nurseNames = new Map((nurses ?? []).map((nurse) => [nurse.id, nurse.name]));
+    return {
+      bookingStatus: booking.status,
+      sessions: rows.map((session) => ({
+        id: session.id,
+        doseNumber: session.dose_number,
+        scheduledDate: session.scheduled_date,
+        timeSlot: session.time_slot,
+        sessionToken: session.session_token,
+        status: session.status,
+        completedAt: session.completed_at,
+        nurseName: session.completed_by ? nurseNames.get(session.completed_by) ?? "নার্স" : null,
+        nurseShare: Number(session.nurse_share ?? 0),
+      })),
+    };
   });
 
 

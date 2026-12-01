@@ -1,4 +1,4 @@
-import { CalendarDays, Download, MapPin, Navigation, RefreshCw, User } from "lucide-react";
+import { CalendarDays, ClipboardList, Download, MapPin, Navigation, RefreshCw, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PaidBadge } from "@/components/payment/BkashCheckout";
 import {
@@ -12,11 +12,13 @@ import {
 export function OrderCard({
   order,
   onTrack,
+  onDetails,
   onRebook,
   onDownload,
 }: {
   order: LocalOrder;
   onTrack: (o: LocalOrder) => void;
+  onDetails: (o: LocalOrder) => void;
   onRebook: (o: LocalOrder) => void;
   onDownload: (o: LocalOrder) => void;
 }) {
@@ -56,6 +58,9 @@ export function OrderCard({
       </div>
 
       <div className="mt-3 flex flex-wrap gap-2">
+        <Button variant="softOutline" className="min-h-11" onClick={() => onDetails(order)}>
+          <ClipboardList /> অর্ডার বিস্তারিত
+        </Button>
         {isActive && order.category === "nursing" ? (
           <Button variant="hero" className="min-h-11 flex-1" onClick={() => onTrack(order)}>
             <Navigation /> সার্ভিস ও নার্স ট্র্যাক করুন
