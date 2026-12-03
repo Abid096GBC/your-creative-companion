@@ -45,20 +45,40 @@ function OrderDetailsPage() {
   const [qrImages, setQrImages] = useState<Record<string, string>>({});
   const [bookingStatus, setBookingStatus] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshVersion, setRefreshVersion] = useState(0);
 
   useEffect(() => {
-    if (!order?.sessionAccessKey || order.category !== "nursing") return;
+    const localSessions = order?.doseSessions ?? [];
+    setSessions(
+      localSessions.map((session, index) => ({
+        id: `local-${order?.id ?? id}-${session.doseNumber}`,
+        doseNumber: session.doseNumber,
+        scheduledDate: session.scheduledDate,
+        timeSlot: session.timeSlot,
+        sessionToken: session.sessionToken,
+        status: index === 0 ? "pending" : "locked",
+        completedAt: null,
+        nurseName: null,
+        nurseShare: 0,
+      })),
+    );
+  }, [id, order?.doseSessions, order?.id]);
+
+  useEffect(() => {
+    const sessionAccessKey = order?.sessionAccessKey;
+    if (!order || !sessionAccessKey || order.category !== "nursing") return;
+    const trackingId = order.id;
     let active = true;
     const refresh = async () => {
       setRefreshing(true);
       try {
-        const result = await readSessions({ data: { trackingId: order.id, sessionAccessKey: order.sessionAccessKey } });
+        const result = await readSessions({ data: { trackingId, sessionAccessKey } });
         if (!active || !result) return;
         setSessions(result.sessions);
         setBookingStatus(result.bookingStatus);
-        if (result.bookingStatus === "Completed") updateOrderStatus(order.id, "Completed");
+        if (result.bookingStatus === "Completed") updateOrderStatus(trackingId, "Completed");
       } catch {
-        if (active) setSessions((current) => current);
+        // Keep the most recent verified session state visible while the connection recovers.
       } finally {
         if (active) setRefreshing(false);
       }
@@ -69,7 +89,7 @@ function OrderDetailsPage() {
       active = false;
       window.clearInterval(interval);
     };
-  }, [order?.category, order?.id, order?.sessionAccessKey, readSessions]);
+  }, [order?.category, order?.id, order?.sessionAccessKey, readSessions, refreshVersion]);
 
   useEffect(() => {
     let active = true;
@@ -121,7 +141,12 @@ function OrderDetailsPage() {
                     {order.patientName} • {order.date} • {order.slot}
                   </p>
                 </div>
-                <Button variant="softOutline" className="min-h-11" disabled={refreshing} onClick={() => window.location.reload()}>
+                <Button
+                  variant="softOutline"
+                  className="min-h-11"
+                  disabled={refreshing}
+                  onClick={() => setRefreshVersion((version) => version + 1)}
+                >
                   <RefreshCw className={refreshing ? "animate-spin" : ""} /> Refresh
                 </Button>
               </div>
@@ -141,8 +166,12 @@ function OrderDetailsPage() {
                   </div>
                 </div>
 
-                {sessions.length === 1 ? (
-                  <DoseSessionCard session={sessions[0]} state={sessionState(sessions[0])} qr={qrImages[sessions[0].id]} />
+                {sessions.length === 1 && sessions[0] ? (
+                  <DoseSessionCard
+                    session={sessions[0]}
+                    state={sessionState(sessions[0])}
+                    qr={qrImages[sessions[0].id]}
+                  />
                 ) : (
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {sessions.map((session) => (
@@ -180,7 +209,7 @@ function DoseSessionCard({
 }: {
   session: SessionSnapshot;
   state: "completed" | "pending" | "locked";
-  qr?: string;
+  qr: string | undefined;
 }) {
   const label = state === "completed" ? "Completed" : state === "pending" ? "Active session" : "Upcoming · Locked";
   const shell =

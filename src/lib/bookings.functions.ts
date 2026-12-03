@@ -71,14 +71,15 @@ export const createBooking = createServerFn({ method: "POST" })
     let sessionAccessKey: string | undefined;
     let doseSessions: { doseNumber: number; scheduledDate: string; timeSlot: string; sessionToken: string }[] = [];
     if (data.category === "nursing" && data.dose_sessions?.length) {
-      sessionAccessKey = crypto.randomUUID();
+      const accessKey = crypto.randomUUID();
+      sessionAccessKey = accessKey;
       const sessionRows = data.dose_sessions.map((session, index) => ({
         booking_id: row.id,
         dose_number: index + 1,
         scheduled_date: session.scheduled_date,
         time_slot: session.time_slot,
         session_token: crypto.randomUUID(),
-        session_access_key: sessionAccessKey,
+        session_access_key: accessKey,
         status: initialDoseSessionStatus(index),
       }));
       const { error: sessionError } = await supabaseAdmin.from("booking_dose_sessions").insert(sessionRows);

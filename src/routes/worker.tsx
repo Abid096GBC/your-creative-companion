@@ -241,8 +241,9 @@ function WorkerPage() {
     } = { code, pin, bookingId: b.id, action };
     if (payment) body.payment = payment;
     if (qr) body.qr = qr;
-    await actFn({ data: body });
+    const result = await actFn({ data: body });
     await load(code, pin, true);
+    return result;
   }
 
   async function completeWithQr(text: string) {
@@ -250,10 +251,11 @@ function WorkerPage() {
     if (!b) return;
     try {
       await act(b, "complete", undefined, text);
+      toast.success("ডোজটি QR দিয়ে যাচাই হয়েছে — পেমেন্ট ট্র্যাকিং আপডেট হয়েছে।");
       setScanFor(null);
       setScanMsg("");
-    } catch {
-      setScanMsg("QR মিলছে না — সঠিক রোগীর QR স্ক্যান করুন।");
+    } catch (e) {
+      setScanMsg(e instanceof Error ? e.message : "QR মিলছে না — সঠিক রোগীর QR স্ক্যান করুন।");
     }
   }
 
@@ -404,7 +406,15 @@ function WorkerPage() {
           </h2>
           <div className="mt-3 space-y-3">
             {feed.mine.length === 0 && <p className="text-sm text-muted-foreground">কোনো কাজ নেই।</p>}
-            {feed.mine.map((b) => (
+            {feed.mine.map((b) => {
+              const doseSessions = b.dose_sessions ?? [];
+              const completedDoses = doseSessions.filter((session) => session.status === "completed");
+              const currentDose = doseSessions.find(
+                (session) => session.status === "pending" && session.scheduledDate <= new Date().toISOString().slice(0, 10),
+              );
+              const nextDose = doseSessions.find((session) => session.status !== "completed");
+              const earnedDosePayout = completedDoses.reduce((sum, session) => sum + session.nurseShare, 0);
+              return (
               <article key={b.id} className="card-elevated p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm font-semibold text-foreground">
@@ -418,8 +428,26 @@ function WorkerPage() {
                   {b.customer_name} • {b.phone} • {b.address}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  বিল ৳{b.total ?? b.amount ?? 0} • আপনার অংশ ৳{b.nurse_share ?? 0} • {b.payment_status}
+                  বিল ৳{b.total ?? b.amount ?? 0} • {doseSessions.length ? `আয় ৳${earnedDosePayout} / ৳${b.nurse_share ?? 0}` : `আপনার অংশ ৳${b.nurse_share ?? 0}`} • {b.payment_status}
                 </p>
+                {doseSessions.length > 0 && (
+                  <div className="mt-3 rounded-xl border border-border bg-secondary/40 p-3">
+                    <p className="text-sm font-semibold text-foreground">
+                      ডোজ অগ্রগতি: {completedDoses.length}/{doseSessions.length} সম্পন্ন
+                    </p>
+                    {currentDose ? (
+                      <p className="mt-1 text-xs text-primary">
+                        আজকের সেশন: Day {currentDose.doseNumber} • {currentDose.scheduledDate} • {currentDose.timeSlot}
+                      </p>
+                    ) : nextDose ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        পরবর্তী সেশন: Day {nextDose.doseNumber} • {nextDose.scheduledDate} • {nextDose.timeSlot}
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-xs font-medium text-success">সব সেশন যাচাই সম্পন্ন</p>
+                    )}
+                  </div>
+                )}
                 {b.status !== "Completed" && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button size="sm" variant="softOutline" onClick={() => void act(b, "transit")}>
@@ -437,9 +465,11 @@ function WorkerPage() {
                     <Button size="sm" variant="softOutline" onClick={() => void startChat(b)}>
                       <MessagesSquare /> রোগীর সাথে চ্যাট
                     </Button>
-                    <Button size="sm" variant="hero" onClick={() => { setScanMsg(""); setScanFor(b); }}>
-                      <QrCode /> QR স্ক্যান করে সম্পন্ন
-                    </Button>
+                    {(!doseSessions.length || currentDose) && (
+                      <Button size="sm" variant="hero" onClick={() => { setScanMsg(""); setScanFor(b); }}>
+                        <QrCode /> QR স্ক্যান করে সম্পন্ন
+                      </Button>
+                    )}
                   </div>
                 )}
                 {b.rating && (
@@ -448,7 +478,8 @@ function WorkerPage() {
                   </p>
                 )}
               </article>
-            ))}
+              );
+            })}
           </div>
         </section>
 

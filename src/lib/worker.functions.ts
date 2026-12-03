@@ -45,7 +45,7 @@ export const workerFeed = createServerFn({ method: "POST" })
     const { data: sessionRows } = myRows.length
       ? await supabaseAdmin
           .from("booking_dose_sessions")
-          .select("id, booking_id, dose_number, scheduled_date, time_slot, session_token, status, completed_at, nurse_share")
+          .select("id, booking_id, dose_number, scheduled_date, time_slot, status, completed_at, nurse_share")
           .in("booking_id", myRows.map((booking) => booking.id))
           .order("dose_number")
       : { data: [] };
@@ -85,7 +85,6 @@ export const workerFeed = createServerFn({ method: "POST" })
           doseNumber: session.dose_number,
           scheduledDate: session.scheduled_date,
           timeSlot: session.time_slot,
-          sessionToken: session.session_token,
           status: session.status,
           completedAt: session.completed_at,
           nurseShare: Number(session.nurse_share ?? 0),
@@ -172,14 +171,20 @@ export const workerAction = createServerFn({ method: "POST" })
       const dosePrefix = "SHUSHRUSHA:DOSE:";
       if (scanned.toUpperCase().startsWith(dosePrefix)) {
         if (booking.nurse_id !== worker.id) throw new Error("This order is not assigned to you");
-        const token = scanned.slice(dosePrefix.length).trim();
+        const token = scanned.slice(dosePrefix.length).trim().toLowerCase();
         const { data: session } = await supabaseAdmin
           .from("booking_dose_sessions")
           .select("id, booking_id, dose_number, scheduled_date, status")
           .eq("session_token", token)
           .maybeSingle();
         if (!session || session.booking_id !== booking.id) throw new Error("QR_MISMATCH");
-        if (!canCompleteDoseSession(session, new Date().toISOString().slice(0, 10), booking.nurse_id === worker.id))
+        if (
+          !canCompleteDoseSession(
+            { status: session.status as "pending" | "locked" | "completed", scheduledDate: session.scheduled_date },
+            new Date().toISOString().slice(0, 10),
+            booking.nurse_id === worker.id,
+          )
+        )
           throw new Error("This dose is locked or not scheduled for today");
         const { data: completedSession, error: completionError } = await supabaseAdmin
           .from("booking_dose_sessions")

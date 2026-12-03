@@ -24,6 +24,7 @@ import { Route as WalletRouteImport } from './routes/wallet'
 import { Route as WorkerRouteImport } from './routes/worker'
 import { Route as BookingNursingRouteImport } from './routes/booking.nursing'
 import { Route as DoctorsSpecialtyRouteImport } from './routes/doctors.$specialty'
+import { Route as OrdersIndexRouteImport } from './routes/orders.index'
 import { Route as OrdersIdRouteImport } from './routes/orders.$id'
 import { Route as ApiPublicBkashCallbackRouteImport } from './routes/api/public/bkash.callback'
 
@@ -102,6 +103,11 @@ const DoctorsSpecialtyRoute = DoctorsSpecialtyRouteImport.update({
   path: '/doctors/$specialty',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OrdersIndexRoute = OrdersIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => OrdersRoute,
+} as any)
 const OrdersIdRoute = OrdersIdRouteImport.update({
   id: '/$id',
   path: '/$id',
@@ -130,6 +136,7 @@ export interface FileRoutesByFullPath {
   '/booking/nursing': typeof BookingNursingRoute
   '/doctors/$specialty': typeof DoctorsSpecialtyRoute
   '/orders/$id': typeof OrdersIdRoute
+  '/orders/': typeof OrdersIndexRoute
   '/api/public/bkash/callback': typeof ApiPublicBkashCallbackRoute
 }
 export interface FileRoutesByTo {
@@ -141,7 +148,6 @@ export interface FileRoutesByTo {
   '/lab-tests': typeof LabTestsRoute
   '/med-gamer': typeof MedGamerRoute
   '/more': typeof MoreRoute
-  '/orders': typeof OrdersRouteWithChildren
   '/quiz': typeof QuizRoute
   '/store': typeof StoreRoute
   '/wallet': typeof WalletRoute
@@ -149,6 +155,7 @@ export interface FileRoutesByTo {
   '/booking/nursing': typeof BookingNursingRoute
   '/doctors/$specialty': typeof DoctorsSpecialtyRoute
   '/orders/$id': typeof OrdersIdRoute
+  '/orders': typeof OrdersIndexRoute
   '/api/public/bkash/callback': typeof ApiPublicBkashCallbackRoute
 }
 export interface FileRoutesById {
@@ -169,6 +176,7 @@ export interface FileRoutesById {
   '/booking/nursing': typeof BookingNursingRoute
   '/doctors/$specialty': typeof DoctorsSpecialtyRoute
   '/orders/$id': typeof OrdersIdRoute
+  '/orders/': typeof OrdersIndexRoute
   '/api/public/bkash/callback': typeof ApiPublicBkashCallbackRoute
 }
 export interface FileRouteTypes {
@@ -190,6 +198,7 @@ export interface FileRouteTypes {
     | '/booking/nursing'
     | '/doctors/$specialty'
     | '/orders/$id'
+    | '/orders/'
     | '/api/public/bkash/callback'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -201,7 +210,6 @@ export interface FileRouteTypes {
     | '/lab-tests'
     | '/med-gamer'
     | '/more'
-    | '/orders'
     | '/quiz'
     | '/store'
     | '/wallet'
@@ -209,6 +217,7 @@ export interface FileRouteTypes {
     | '/booking/nursing'
     | '/doctors/$specialty'
     | '/orders/$id'
+    | '/orders'
     | '/api/public/bkash/callback'
   id:
     | '__root__'
@@ -228,6 +237,7 @@ export interface FileRouteTypes {
     | '/booking/nursing'
     | '/doctors/$specialty'
     | '/orders/$id'
+    | '/orders/'
     | '/api/public/bkash/callback'
   fileRoutesById: FileRoutesById
 }
@@ -357,6 +367,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DoctorsSpecialtyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/orders/': {
+      id: '/orders/'
+      path: '/'
+      fullPath: '/orders/'
+      preLoaderRoute: typeof OrdersIndexRouteImport
+      parentRoute: typeof OrdersRoute
+    }
     '/orders/$id': {
       id: '/orders/$id'
       path: '/$id'
@@ -376,10 +393,12 @@ declare module '@tanstack/react-router' {
 
 interface OrdersRouteChildren {
   OrdersIdRoute: typeof OrdersIdRoute
+  OrdersIndexRoute: typeof OrdersIndexRoute
 }
 
 const OrdersRouteChildren: OrdersRouteChildren = {
   OrdersIdRoute: OrdersIdRoute,
+  OrdersIndexRoute: OrdersIndexRoute,
 }
 
 const OrdersRouteWithChildren =

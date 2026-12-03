@@ -13,3 +13,6 @@
 - All booking pricing goes through `src/lib/pricingCalculator.ts` (`calculatePricing`): visit/delivery fee added once, per-dose discounted medicine price from `injectionNet()` (`injection_discount_pct` in `app_settings`), cannula fee, promo and Shushrusha Cash deductions.
 - Real bKash Tokenized Checkout lives in `src/lib/bkash.server.ts` + `src/lib/bkash.functions.ts` + `src/routes/api/public/bkash.callback.ts`; credentials come from secrets `BKASH_APP_KEY`, `BKASH_APP_SECRET`, `BKASH_USERNAME`, `BKASH_PASSWORD` (sandbox by default); orders are persisted unpaid before the gateway redirect, and the demo checkout remains when creds are absent.
 - Injection medicine prices in `src/lib/injections.ts` are approximate reference MRPs, not verified official prices; the admin sets the discount percentage, never per-item edited prices here.
+- Nursing dose verification uses server-only session records and patient-held access keys; nurse QR completion requires assignment, a pending scheduled session, and unlocks session-by-session payout rather than completing a whole course at once.
+- The orders route is an `Outlet` layout with the list at `/orders/` and per-order details at `/orders/$id`, keeping both screens under one shell.
+- The `/orders/$id` page refreshes backend dose-session state so patient progress follows nurse verification across devices.
