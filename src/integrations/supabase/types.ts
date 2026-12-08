@@ -20,6 +20,7 @@ export type Database = {
           updated_at: string
           value: string
         }
+        ComputedFields: never
         Insert: {
           key: string
           updated_at?: string
@@ -47,6 +48,7 @@ export type Database = {
           status: string
           time_slot: string
         }
+        ComputedFields: never
         Insert: {
           booking_id: string
           completed_at?: string | null
@@ -100,7 +102,7 @@ export type Database = {
           category: string
           created_at: string
           customer_name: string
-          details: Json
+          details: NonNullable<Json>
           discount: number
           id: string
           notes: string | null
@@ -126,6 +128,7 @@ export type Database = {
           trx_id: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           address: string
           amount?: number | null
@@ -133,7 +136,7 @@ export type Database = {
           category?: string
           created_at?: string
           customer_name: string
-          details?: Json
+          details?: NonNullable<Json>
           discount?: number
           id?: string
           notes?: string | null
@@ -166,7 +169,7 @@ export type Database = {
           category?: string
           created_at?: string
           customer_name?: string
-          details?: Json
+          details?: NonNullable<Json>
           discount?: number
           id?: string
           notes?: string | null
@@ -212,6 +215,7 @@ export type Database = {
           nurse_name: string
           tracking_id: string
         }
+        ComputedFields: never
         Insert: {
           amount?: number
           booking_id?: string | null
@@ -263,6 +267,7 @@ export type Database = {
           unit: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -305,6 +310,7 @@ export type Database = {
           text: string
           thread_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -349,6 +355,7 @@ export type Database = {
           tracking_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -398,6 +405,7 @@ export type Database = {
           patient_name: string
           rating: number
         }
+        ComputedFields: never
         Insert: {
           comment?: string
           created_at?: string
@@ -441,6 +449,7 @@ export type Database = {
           specialty: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           available_slots?: string
@@ -488,6 +497,7 @@ export type Database = {
           title: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -526,6 +536,7 @@ export type Database = {
           price: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -560,6 +571,7 @@ export type Database = {
           source: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -596,6 +608,7 @@ export type Database = {
           tier: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           area?: string
           created_at?: string
@@ -643,6 +656,7 @@ export type Database = {
           id: string
           title: string
         }
+        ComputedFields: never
         Insert: {
           body?: string
           created_at?: string
@@ -677,6 +691,7 @@ export type Database = {
           tier: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           area?: string | null
@@ -730,6 +745,7 @@ export type Database = {
           used_count: number
           value: number
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           code: string
@@ -772,6 +788,7 @@ export type Database = {
           reward: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           category?: string
@@ -817,6 +834,7 @@ export type Database = {
           service_key: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           category?: string
