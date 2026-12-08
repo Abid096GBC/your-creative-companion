@@ -11,6 +11,7 @@ type Slide = {
   href: string;
   bg: string;
   image?: string | null;
+  mediaType?: "image" | "video";
 };
 
 const SLIDES: Slide[] = [
@@ -68,6 +69,7 @@ export function PromoCarousel() {
             href: b.link_url || "/booking/nursing",
             bg: BGS[n % BGS.length]!,
             image: b.image_url,
+            mediaType: b.image_url?.startsWith("data:video/") || /\.(mp4|webm|mov)(\?|$)/i.test(b.image_url ?? "") ? "video" : "image",
           })),
         );
         setI(0);
@@ -108,15 +110,18 @@ export function PromoCarousel() {
         {slides.map((s) => (
           <article
             key={s.id}
-            className={`${s.bg} relative w-full shrink-0 overflow-hidden px-5 py-7 text-primary-foreground sm:px-8 sm:py-10`}
+            className={`${s.bg} relative w-full shrink-0 overflow-hidden p-0 text-primary-foreground`}
           >
-            {s.image && (
-              <>
-                <img src={s.image} alt="" className="absolute inset-0 size-full object-cover" draggable={false} />
-                <div className="absolute inset-0 bg-gradient-to-r from-foreground/70 to-foreground/10" />
-              </>
-            )}
-            <div className="relative">
+            {s.image ? (
+              <a href={s.href} className="block w-full" aria-label={s.title}>
+                {s.mediaType === "video" ? (
+                  <video src={s.image} className="block h-auto max-h-[440px] w-full bg-background object-contain" autoPlay muted loop playsInline controls />
+                ) : (
+                  <img src={s.image} alt={s.title} className="block h-auto max-h-[440px] w-full bg-background object-contain" draggable={false} />
+                )}
+              </a>
+            ) : (
+            <div className="relative px-5 py-7 sm:px-8 sm:py-10">
               <span className="inline-flex rounded-full bg-background/20 px-3 py-1 text-xs font-semibold">
                 {s.badge}
               </span>
@@ -129,11 +134,12 @@ export function PromoCarousel() {
                 {s.cta} <ArrowRight className="size-4" />
               </a>
             </div>
+            )}
           </article>
         ))}
       </div>
 
-      <div className="absolute bottom-3 right-4 flex gap-1.5">
+      {slides.length > 1 && <div className="absolute bottom-3 right-4 flex gap-1.5">
         {slides.map((s, idx) => (
           <button
             key={s.id}
@@ -145,7 +151,7 @@ export function PromoCarousel() {
             }`}
           />
         ))}
-      </div>
+      </div>}
     </div>
   );
 }

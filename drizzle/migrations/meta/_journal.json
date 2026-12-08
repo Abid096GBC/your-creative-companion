@@ -36,6 +36,13 @@
       "when": 1793928984446,
       "tag": "0004_create_booking_dose_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796690438452,
+      "tag": "0005_lock_hero_ad_media",
+      "breakpoints": true
     }
   ]
 }

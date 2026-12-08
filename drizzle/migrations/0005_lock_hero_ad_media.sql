@@ -1,0 +1,1 @@
+CREATE POLICY "deny_direct_hero_ad_media_access" ON storage.objects FOR ALL TO anon, authenticated USING (bucket_id = 'hero-ad-media' AND false) WITH CHECK (bucket_id = 'hero-ad-media' AND false);

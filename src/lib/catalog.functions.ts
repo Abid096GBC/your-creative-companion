@@ -313,3 +313,80 @@ export const adminListCash = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return (rows ?? []).map((r) => ({ ...r, amount: Number(r.amount) }));
   });
+
+/* ---------- Advertisement media ---------- */
+
+const HERO_MEDIA_BUCKET = "hero-ad-media";
+const HERO_MEDIA_PREFIX = `storage://${HERO_MEDIA_BUCKET}/`;
+const HERO_MEDIA_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+] as const;
+
+export const adminCreateHeroUpload = createServerFn({ method: "POST" })
+  .inputValidator((d: { password: string; fileName: string; contentType: string; fileSize: number }) =>
+    z
+      .object({
+        password: pw,
+        fileName: z.string().trim().min(1).max(255),
+        contentType: z.enum(HERO_MEDIA_TYPES),
+        fileSize: z.number().int().positive().max(50 * 1024 * 1024),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const db = await admin(data.password);
+    const safeName = data.fileName.replace(/[^A-Za-z0-9._-]+/g, "-").slice(-120) || "advertisement";
+    const path = `${crypto.randomUUID()}/${safeName}`;
+    const { data: upload, error } = await db.storage.from(HERO_MEDIA_BUCKET).createSignedUploadUrl(path);
+    if (error || !upload) throw new Error("ব্যানার ফাইল আপলোড লিংক তৈরি করা যায়নি");
+    return { path, token: upload.token };
+  });
+
+export const adminSignHeroMedia = createServerFn({ method: "POST" })
+  .inputValidator((d: { password: string; path: string }) =>
+    z
+      .object({
+        password: pw,
+        path: z.string().min(1).max(180).regex(/^[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+$/),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const db = await admin(data.password);
+    const { data: signed, error } = await db.storage.from(HERO_MEDIA_BUCKET).createSignedUrl(data.path, 60 * 60);
+    if (error || !signed) throw new Error("ব্যানার ফাইলটি দেখা যাচ্ছে না");
+    return { url: signed.signedUrl };
+  });
+
+export const getActiveHeroBanners = createServerFn({ method: "GET" }).handler(async () => {
+  const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
+  const { data: banners, error } = await db
+    .from("hero_banners")
+    .select("id, title, subtitle, discount_text, image_url, link_url, sort_order")
+    .eq("active", true)
+    .order("sort_order", { ascending: true });
+  if (error) throw new Error("ব্যানার লোড করা যায়নি");
+
+  return await Promise.all(
+    (banners ?? []).map(async (banner) => {
+      let imageUrl = banner.image_url;
+      const isStoredVideo = imageUrl?.startsWith(`${HERO_MEDIA_PREFIX}video/`) ?? false;
+      if (imageUrl?.startsWith(HERO_MEDIA_PREFIX)) {
+        const path = imageUrl.slice(HERO_MEDIA_PREFIX.length).replace(/^(image|video)\//, "");
+        const { data: signed } = await db.storage.from(HERO_MEDIA_BUCKET).createSignedUrl(path, 60 * 60 * 6);
+        imageUrl = signed?.signedUrl ?? null;
+      }
+      return {
+        ...banner,
+        image_url: imageUrl,
+        media_type: isStoredVideo || /\.(mp4|webm|mov)(?:$|[?#])/i.test(banner.image_url ?? "") ? "video" : "image",
+      };
+    }),
+  );
+});
