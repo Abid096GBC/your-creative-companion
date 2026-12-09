@@ -16,3 +16,4 @@
 - Nursing dose verification uses server-only session records and patient-held access keys; nurse QR completion requires assignment, a pending scheduled session, and unlocks session-by-session payout rather than completing a whole course at once.
 - The orders route is an `Outlet` layout with the list at `/orders/` and per-order details at `/orders/$id`, keeping both screens under one shell.
 - The `/orders/$id` page refreshes backend dose-session state so patient progress follows nurse verification across devices.
+- Advertisement images and videos are stored in a private media bucket; admin uploads use password-checked signed upload links, and active banners receive short-lived signed display links.

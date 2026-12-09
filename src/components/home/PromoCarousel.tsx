@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { useServerFn } from "@tanstack/react-start";
 import { ArrowRight } from "lucide-react";
+import { getActiveHeroBanners } from "@/lib/catalog.functions";
 
 type Slide = {
   id: string;
@@ -47,18 +48,16 @@ const SLIDES: Slide[] = [
 const BGS = ["gradient-offer-a", "gradient-offer-b", "gradient-offer-c"];
 
 export function PromoCarousel() {
+  const loadBanners = useServerFn(getActiveHeroBanners);
   const [slides, setSlides] = useState<Slide[]>(SLIDES);
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
   const touchX = useRef<number | null>(null);
 
   useEffect(() => {
-    void supabase
-      .from("hero_banners")
-      .select("id, title, subtitle, discount_text, image_url, link_url, sort_order")
-      .order("sort_order", { ascending: true })
-      .then(({ data }) => {
-        if (!data?.length) return;
+    void loadBanners()
+      .then((data) => {
+        if (!data.length) return;
         setSlides(
           data.map((b, n) => ({
             id: b.id,
@@ -67,21 +66,22 @@ export function PromoCarousel() {
             desc: b.subtitle,
             cta: "বিস্তারিত",
             href: b.link_url || "/booking/nursing",
-            bg: BGS[n % BGS.length]!,
+            bg: BGS[n % BGS.length] ?? "gradient-offer-a",
             image: b.image_url,
-            mediaType: b.image_url?.startsWith("data:video/") || /\.(mp4|webm|mov)(\?|$)/i.test(b.image_url ?? "") ? "video" : "image",
+            mediaType: b.media_type,
           })),
         );
         setI(0);
       });
-  }, []);
+  }, [loadBanners]);
 
   const count = slides.length;
+  const currentIsVideo = slides[i]?.mediaType === "video";
   useEffect(() => {
-    if (paused || count < 2) return;
+    if (paused || currentIsVideo || count < 2) return;
     const t = setInterval(() => setI((v) => (v + 1) % count), 4500);
     return () => clearInterval(t);
-  }, [paused, count]);
+  }, [paused, count, currentIsVideo]);
 
   return (
     <div
@@ -113,13 +113,13 @@ export function PromoCarousel() {
             className={`${s.bg} relative w-full shrink-0 overflow-hidden p-0 text-primary-foreground`}
           >
             {s.image ? (
-              <a href={s.href} className="block w-full" aria-label={s.title}>
-                {s.mediaType === "video" ? (
+              s.mediaType === "video" ? (
                   <video src={s.image} className="block h-auto max-h-[440px] w-full bg-background object-contain" autoPlay muted loop playsInline controls />
-                ) : (
+              ) : (
+                <a href={s.href} className="block w-full" aria-label={s.title}>
                   <img src={s.image} alt={s.title} className="block h-auto max-h-[440px] w-full bg-background object-contain" draggable={false} />
-                )}
-              </a>
+                </a>
+              )
             ) : (
             <div className="relative px-5 py-7 sm:px-8 sm:py-10">
               <span className="inline-flex rounded-full bg-background/20 px-3 py-1 text-xs font-semibold">

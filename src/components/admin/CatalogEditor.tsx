@@ -7,7 +7,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { fileToCompressedDataUrl } from "@/lib/image-compress";
-import { adminDeleteCatalog, adminListCatalog, adminSaveCatalog, type CatalogTable } from "@/lib/catalog.functions";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  adminCreateHeroUpload,
+  adminDeleteCatalog,
+  adminListCatalog,
+  adminSaveCatalog,
+  adminSignHeroMedia,
+  type CatalogTable,
+} from "@/lib/catalog.functions";
 
 type Field = { key: string; label: string; type: "text" | "number" | "textarea" | "bool" | "image" };
 type Row = Record<string, unknown>;
@@ -50,7 +58,7 @@ export const CATALOG_CONFIG: Record<CatalogTable, { title: string; fields: Field
       { key: "discount_text", label: "ছাড়ের লেখা", type: "text" },
       { key: "link_url", label: "লিংক (যেমন /booking/nursing)", type: "text" },
       { key: "sort_order", label: "ক্রম", type: "number" },
-      { key: "image_url", label: "ব্যানার ছবি", type: "image" },
+      { key: "image_url", label: "ব্যানার ছবি / ভিডিও", type: "image" },
       { key: "active", label: "সক্রিয়", type: "bool" },
     ],
   },
@@ -97,9 +105,34 @@ export function CatalogEditor({ password, table }: { password: string; table: Ca
   const list = useServerFn(adminListCatalog);
   const save = useServerFn(adminSaveCatalog);
   const del = useServerFn(adminDeleteCatalog);
+  const createHeroUpload = useServerFn(adminCreateHeroUpload);
+  const signHeroMedia = useServerFn(adminSignHeroMedia);
   const [rows, setRows] = useState<Row[]>([]);
   const [edit, setEdit] = useState<Row | null>(null);
   const [busy, setBusy] = useState(false);
+  const [mediaBusy, setMediaBusy] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const mediaValue = edit?.["image_url"];
+
+  useEffect(() => {
+    let cancelled = false;
+    setPreviewUrl(null);
+    const value = typeof mediaValue === "string" ? mediaValue : "";
+    if (!value) return () => { cancelled = true; };
+    if (table !== "hero_banners" || !value.startsWith("storage://hero-ad-media/")) {
+      setPreviewUrl(value);
+      return () => { cancelled = true; };
+    }
+    const path = value.slice("storage://hero-ad-media/".length).replace(/^(image|video)\//, "");
+    void signHeroMedia({ data: { password, path } })
+      .then(({ url }) => {
+        if (!cancelled) setPreviewUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setPreviewUrl(null);
+      });
+    return () => { cancelled = true; };
+  }, [mediaValue, password, signHeroMedia, table]);
 
   async function load() {
     setRows((await list({ data: { password, table } })) as Row[]);
@@ -175,19 +208,50 @@ export function CatalogEditor({ password, table }: { password: string; table: Ca
                 </label>
               ) : f.type === "image" ? (
                 <div className="flex flex-wrap items-center gap-3">
-                  {edit[f.key] ? <img src={String(edit[f.key])} alt="" className="size-16 rounded-lg object-cover" /> : null}
+                  {previewUrl && (table === "hero_banners" && (String(mediaValue ?? "").startsWith("storage://hero-ad-media/video/") || /\.(mp4|webm|mov)(?:$|[?#])/i.test(String(mediaValue ?? ""))) || /^data:video\//i.test(String(mediaValue ?? ""))) ? (
+                    <video src={previewUrl} className="max-h-44 max-w-full rounded-lg bg-background object-contain" controls playsInline />
+                  ) : previewUrl ? (
+                    <img src={previewUrl} alt="" className="max-h-44 max-w-full rounded-lg object-contain" />
+                  ) : null}
                   <Input
-                    placeholder="ছবির লিংক (https://...)"
+                    placeholder={table === "hero_banners" ? "ছবি / ভিডিওর লিংক (https://...)" : "ছবির লিংক (https://...)"}
                     className="min-w-0 flex-1"
-                    value={String(edit[f.key] ?? "").startsWith("data:") ? "" : String(edit[f.key] ?? "")}
+                    value={String(edit[f.key] ?? "").startsWith("data:") || String(edit[f.key] ?? "").startsWith("storage://hero-ad-media/") ? "" : String(edit[f.key] ?? "")}
                     onChange={(e) => setEdit({ ...edit, [f.key]: e.target.value })}
                   />
                   <Input
                     type="file"
-                    accept="image/*"
+                    accept={table === "hero_banners" ? "image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" : "image/*"}
+                    disabled={mediaBusy}
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
-                      if (file) setEdit({ ...edit, [f.key]: await fileToCompressedDataUrl(file) });
+                      if (!file) return;
+                      if (table !== "hero_banners") {
+                        setEdit({ ...edit, [f.key]: await fileToCompressedDataUrl(file) });
+                        return;
+                      }
+                      if (file.size > 50 * 1024 * 1024) {
+                        toast.error("ফাইলের আকার ৫০ MB-এর মধ্যে হতে হবে");
+                        return;
+                      }
+                      setMediaBusy(true);
+                      try {
+                        const signed = await createHeroUpload({
+                          data: { password, fileName: file.name, contentType: file.type as "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "video/mp4" | "video/webm" | "video/quicktime", fileSize: file.size },
+                        });
+                        const { error } = await supabase.storage
+                          .from("hero-ad-media")
+                          .uploadToSignedUrl(signed.path, signed.token, file, { contentType: file.type, upsert: false });
+                        if (error) throw error;
+                        const mediaKind = file.type.startsWith("video/") ? "video" : "image";
+                        setEdit((current) => current ? { ...current, [f.key]: `storage://hero-ad-media/${mediaKind}/${signed.path}` } : current);
+                        toast.success("ব্যানার ফাইল আপলোড হয়েছে");
+                      } catch (error) {
+                        toast.error(error instanceof Error ? error.message : "ফাইল আপলোড করা যায়নি");
+                      } finally {
+                        setMediaBusy(false);
+                        e.target.value = "";
+                      }
                     }}
                   />
                 </div>
@@ -201,8 +265,8 @@ export function CatalogEditor({ password, table }: { password: string; table: Ca
             </div>
           ))}
           <div className="flex gap-2 sm:col-span-2">
-            <Button variant="hero" disabled={busy} onClick={() => void submit()}>
-              {busy && <Loader2 className="animate-spin" />} সেভ করুন
+            <Button variant="hero" disabled={busy || mediaBusy} onClick={() => void submit()}>
+              {(busy || mediaBusy) && <Loader2 className="animate-spin" />} {mediaBusy ? "আপলোড হচ্ছে" : "সেভ করুন"}
             </Button>
             <Button variant="outline" onClick={() => setEdit(null)}>বাতিল</Button>
           </div>

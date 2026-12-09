@@ -385,7 +385,7 @@ export const getActiveHeroBanners = createServerFn({ method: "GET" }).handler(as
       return {
         ...banner,
         image_url: imageUrl,
-        media_type: isStoredVideo || /\.(mp4|webm|mov)(?:$|[?#])/i.test(banner.image_url ?? "") ? "video" : "image",
+        media_type: isStoredVideo || /\.(mp4|webm|mov)(?:$|[?#])/i.test(banner.image_url ?? "") ? ("video" as const) : ("image" as const),
       };
     }),
   );
